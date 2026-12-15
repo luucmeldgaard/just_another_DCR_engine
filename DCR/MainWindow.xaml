@@ -5,8 +5,74 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:DCR"
         mc:Ignorable="d"
-        Title="MainWindow" Height="450" Width="800">
-    <Grid>
+        Title="DCR" Height="640" Width="1000">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+    </Window.Resources>
+    <Grid Margin="20">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="320"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
 
+        <!-- Right: the latest message from outside about this graph, and the log of what has happened -->
+        <DockPanel Grid.Column="1" Margin="20,0,0,0">
+            <Border DockPanel.Dock="Top" Background="#FFF4CE" Padding="10" Margin="0,0,0,10"
+                    Visibility="{Binding HasInfo, Converter={StaticResource BoolToVisibility}}">
+                <TextBlock Text="{Binding InfoText}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            </Border>
+            <TextBlock DockPanel.Dock="Top" Text="Log" FontWeight="Bold" Margin="0,0,0,5"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding LogLines}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,0,0,3"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </DockPanel>
+
+    <StackPanel Grid.Column="0">
+        <TextBlock Text="{Binding CurrentName}" FontSize="28" FontWeight="Bold"/>
+        <Button Content="{Binding ParentButtonText}" Command="{Binding GoToParentCommand}" 
+                Visibility="{Binding HasParent, Converter={StaticResource BoolToVisibility}}"
+                Width="200" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+        <TextBlock Text="{Binding PossibleCount, StringFormat='Mulige aktiviteter: {0}'}"/>
+        <ItemsControl ItemsSource="{Binding Activities}" Margin="0,10,0,0">
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <!-- The colour shows who executes the activity: green for a person, grey for CEP and blue-grey for BPMN -->
+                    <Button Content="{Binding Label}" Command="{Binding CreateChildActivityCommand}"
+                            Width="280" HorizontalAlignment="Left" Margin="0,10,0,0"
+                            IsEnabled="{Binding IsEnabled}">
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Background" Value="#C8E6C9"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Role}" Value="cep">
+                                        <Setter Property="Background" Value="#E0E0E0"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding Role}" Value="bpmn">
+                                        <Setter Property="Background" Value="#CFD8E3"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="{Binding StatusMessage}" Margin="0,10,0,0"/>
+        <Button Content="{Binding ChildrenButtonText}" Command="{Binding OpenChildrenCommand}" 
+                Width="200" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+        <Button Content="Update graph" Command="{Binding UpdateCommand}" 
+                Width="200" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+        <Button Content="Remove graph" Command="{Binding RemoveGraphCommand}" 
+                Width="200" HorizontalAlignment="Left" Margin="0,10,0,0"/>
+        <Button Content="Accept violation(s)" Command="{Binding AcceptViolationsCommand}" 
+                Width="200" HorizontalAlignment="Left" Margin="0,10,0,0"
+                Visibility="{Binding HasViolation, Converter={StaticResource BoolToVisibility}}"/>
+    </StackPanel>
     </Grid>
 </Window>

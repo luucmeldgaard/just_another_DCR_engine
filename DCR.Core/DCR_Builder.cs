@@ -4,22 +4,33 @@ namespace DCR.Core
 {
     public static class DCR_Builder
     {
-        // MainController listens to these and control the currentNode (active DCR-graph)
-        public static event Action<DCR_Engine>? OrderSpawned;               // (order) - for context switching
-        public static event Action<DCR_Engine, DCR_Engine>? OrderFinished;  // (parent, order) - for context switching
+        /* Raised when an activity has created a sub-graph: the new graph, the process it is an
+         * instance of, and its key, e.g. (ORDER-3f2a, "order", "3f2a"). The graph hangs under
+         * the graph that created it, but to the outside world it is an ordinary graph of that
+         * process. Whoever runs the graphs listens to this to know what the new graph is.
+         */
+        public static event Action<DCR_Engine, string, string>? GraphSpawned;
 
-
-        // Here you can assemle a tested DCR-graph and return it
+        // Here you can assemble a tested DCR graph and return it.
+        // The example is a flower shop: the shop takes orders, and every order is a graph of its own.
         public static class Assemble
         {
+            // The shop. It is opened and closed, and while it is open it receives orders.
             public static DCR_Engine Shop(string name = "SHOP")
             {
                 return BuildShop(name);
             }
 
+            // One order, as a sub-graph of the shop that received it.
             public static DCR_Engine Order(DCR_Engine parent)
             {
                 return BuildOrder(parent);
+            }
+
+            // What the graph for an order is called.
+            public static string OrderName(string key)
+            {
+                return "ORDER-" + key;
             }
 
             private static DCR_Engine BuildShop(string name)
@@ -27,9 +38,9 @@ namespace DCR.Core
                 DCR_Engine shop = new DCR_Engine(name);
 
                 // Activities
-                var openShop = shop.AddActivity("Open shop", Methods.TestMethod1, pending: true);
-                var receiveOrder = shop.AddActivity("Receive order", Methods.SpawnHandleOrder, included: false);
-                var closeShop = shop.AddActivity("Close shop", Methods.TestMethod1, included: false);
+                var openShop = shop.AddActivity("Open shop", Methods.NoAction, role: "florist", pending: true);
+                var receiveOrder = shop.AddActivity("Receive order", Methods.SpawnOrder, role: "florist", included: false);
+                var closeShop = shop.AddActivity("Close shop", Methods.NoAction, role: "florist", included: false);
 
                 // Open shop
                 shop.AddRule(openShop, receiveOrder, RuleType.INCLUDE);
@@ -48,20 +59,20 @@ namespace DCR.Core
 
             private static DCR_Engine BuildOrder(DCR_Engine parent)
             {
-                var order = new DCR_Engine("ORDER-" + Guid.NewGuid().ToString().Substring(0, 4));
+                string key = Guid.NewGuid().ToString().Substring(0, 4);
+                var order = new DCR_Engine(OrderName(key));
 
                 // Activities
-                var pickFlowers = order.AddActivity("Pick flowers", Methods.TestMethod1, pending: true);
-                var makeBouquet = order.AddActivity("Make bouquet", Methods.TestMethod1, included: true);
-                var takePayment = order.AddActivity("Take payment", Methods.TestMethod1, included: true);
-                var deliver = order.AddActivity("Deliver", Methods.TestMethod2, included: true);
-                var cancel = order.AddActivity("Cancel order", Methods.TestMethod2, included: true);
+                var pickFlowers = order.AddActivity("Pick flowers", Methods.NoAction, role: "florist", pending: true);
+                var makeBouquet = order.AddActivity("Make bouquet", Methods.NoAction, role: "florist");
+                var takePayment = order.AddActivity("Take payment", Methods.NoAction, role: "florist");
+                var deliver = order.AddActivity("Deliver", Methods.NoAction, role: "courier");
+                var cancel = order.AddActivity("Cancel order", Methods.NoAction, role: "florist");
 
-                // Pick flowers
+                // Pick flowers: the bouquet can be made 5 seconds after the flowers are picked
                 order.AddRule(pickFlowers, makeBouquet, RuleType.CONDITION, duration: TimeSpan.FromSeconds(5));
-                //order.AddRule(pickFlowers, makeBouquet, RuleType.RESPONSE);
 
-                // Make bouquet
+                // Make bouquet: then it has to be delivered within 5 seconds
                 order.AddRule(makeBouquet, deliver, RuleType.CONDITION);
                 order.AddRule(makeBouquet, deliver, RuleType.RESPONSE, duration: TimeSpan.FromSeconds(5));
 
@@ -76,52 +87,44 @@ namespace DCR.Core
                 order.AddRule(cancel, makeBouquet, RuleType.EXCLUDE);
                 order.AddRule(cancel, deliver, RuleType.EXCLUDE);
 
-                // When an order is finished (delivered / cancelled): Remove it from its parent and notify any observers
+                // When the order is delivered or cancelled, and nothing is pending, it is finished:
+                // it removes itself from the shop.
                 order.ActivityExecuted += activity =>
                 {
-                    if ((activity.Id == deliver.Id || activity.Id == cancel.Id) &&
-                        order.IsAcceptingState())
+                    if ((activity.Id == deliver.Id || activity.Id == cancel.Id) && order.IsAcceptingState())
                     {
-                        Console.WriteLine($"Order {order.name} was processed");
-                        parent.node.RemoveChild(order.node);
-                        OrderFinished?.Invoke(parent, order); // notifies any observers that the order finished. 
+                        order.node.GetParent()?.RemoveChild(order.node);
                     }
                 };
 
                 order.Start();
                 parent.node.AddChild(order.node);
+                GraphSpawned?.Invoke(order, "order", key);
                 return order;
             }
         }
 
 
-        /* All the methods that may be used by the assembler class. 
-         * These are meant to be executed by the activity holding a refference
-         * to any of these methods. All methods must be Func. 
+        /* All the methods that may be used by the assembler class.
+         * These are meant to be executed by the activity holding a reference
+         * to any of these methods. All methods must be Func.
          * Method execution happens through the DCR_Engine in the Execute method.
-         * 
-         * If you want to test any of these methods seperately from the UI and the DCR-graph, 
-         * it is recommended to execute these methods directly. 
+         *
+         * If you want to test any of these methods separately from the UI and the DCR graph,
+         * it is recommended to execute these methods directly.
         */
         public static class Methods
         {
-            public static ActivityResult SpawnHandleOrder(DCR_Engine graph, Guid id)
+            // For activities where the graph only has to decide what is allowed.
+            public static ActivityResult NoAction(DCR_Engine graph, Guid id)
             {
-                Console.WriteLine("Spawning new HandleOrder subprocess");
-                DCR_Engine order = Assemble.Order(graph);
-                OrderSpawned?.Invoke(order); // notifies any observers, that a new order ha been assembled
                 return new ActivityResult(true);
             }
 
-            public static ActivityResult TestMethod1(DCR_Engine graph, Guid id)
+            // Receive order: a new order graph under the shop.
+            public static ActivityResult SpawnOrder(DCR_Engine graph, Guid id)
             {
-                Console.WriteLine("--- TEST 1 EXECUTED ---");
-                return new ActivityResult(true);
-            }
-
-            public static ActivityResult TestMethod2(DCR_Engine graph, Guid id)
-            {
-                Console.WriteLine("");
+                Assemble.Order(graph);
                 return new ActivityResult(true);
             }
         }

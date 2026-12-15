@@ -1,0 +1,33 @@
+# The flower shop example with Siddhi.
+#
+#   docker compose up -d                     Siddhi only: run the DCR program as the WPF app
+#   docker compose --profile server up -d    Siddhi and the DCR program without a UI
+#
+# Both ways the DCR program is on port 5020 of the host, and Siddhi reaches it there.
+
+services:
+  siddhi:
+    image: siddhiio/siddhi-runner-alpine:latest
+    container_name: dcr-flowershop-siddhi
+    ports:
+      - "7171:7071"   # /orders  customers' orders (the event source)
+      - "7172:7072"   # /dcr     what the DCR program executed, rejected or closed
+    volumes:
+      - ./examples/siddhi:/apps:ro
+    entrypoint: ["sh", "-c", "/home/siddhi_user/siddhi-runner/wso2/runner/bin/carbon.sh -Dapps=/apps/FlowerShopApp.siddhi"]
+    extra_hosts:
+      # Lets Siddhi reach the DCR program on the host (needed on Linux).
+      - "host.docker.internal:host-gateway"
+
+  dcr-server:
+    profiles: ["server"]
+    build:
+      context: .
+      dockerfile: DCR.Server/Dockerfile
+    container_name: dcr-flowershop-server
+    ports:
+      - "5020:8080"
+    environment:
+      SIDDHI_DCR_URL: http://siddhi:7072/dcr
+    depends_on:
+      - siddhi

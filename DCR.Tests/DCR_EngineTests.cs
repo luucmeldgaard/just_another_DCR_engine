@@ -9,8 +9,8 @@ namespace DCR.Tests
         public void ValidGraph_StartsWithoutError()
         {
             var engine = new DCR_Engine();
-            var a = engine.AddActivity("A");
-            var b = engine.AddActivity("B");
+            var a = engine.AddActivity("A", DCR_Builder.Methods.NoAction);
+            var b = engine.AddActivity("B", DCR_Builder.Methods.NoAction);
             engine.AddRule(a, b, RuleType.CONDITION);
 
             var exception = Record.Exception(() => engine.Start());
@@ -21,8 +21,8 @@ namespace DCR.Tests
         public void RuleToUnknownActivity()
         {
             var engine = new DCR_Engine();
-            var a = engine.AddActivity("A");
-            var ghost = new Activity(Guid.NewGuid(), "Ghost", null, null);
+            var a = engine.AddActivity("A", DCR_Builder.Methods.NoAction);
+            var ghost = new Activity(Guid.NewGuid(), "Ghost", null, null, DCR_Builder.Methods.NoAction);
             engine.AddRule(a, ghost, RuleType.RESPONSE);
 
             Assert.Throws<InvalidOperationException>(() => engine.Start());

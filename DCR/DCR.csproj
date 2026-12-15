@@ -10,6 +10,13 @@
 
   <ItemGroup>
     <ProjectReference Include="..\DCR.Core\DCR.Core.csproj" />
+    <!-- The DCR program without its window: running graphs, HTTP API and the link to Siddhi. -->
+    <ProjectReference Include="..\DCR.Server\DCR.Server.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Needed to host the HTTP API inside the app. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
 </Project>

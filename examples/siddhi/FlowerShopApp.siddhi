@@ -1,0 +1,104 @@
+@App:name("FlowerShopApp")
+@App:description("Example: connects the DCR flower shop to Siddhi, both ways.")
+
+/* An example of how a Siddhi app talks to the DCR program. Nothing in Siddhi or in the
+   DCR program is changed for it: the two only meet over HTTP, through two streams.
+
+     customers  --orders-->  Siddhi  --events-->  DCR program
+                             Siddhi  <--what happened--  DCR program
+
+   - Siddhi -> DCR: an event names a process, a key and an activity, and the DCR program
+     executes it (POST /events). Here: every order a customer places becomes
+     "Receive order" in the shop with the key "main".
+   - DCR -> Siddhi: everything the DCR program executes or rejects, and every graph that
+     closes, is sent to Siddhi (SIDDHI_DCR_URL, port 7072 here). Here: Siddhi logs when an
+     order is delivered, and when the shop rejects an order.
+
+   The DCR program listens on port 5020 on the host: the WPF app, or the server in Docker
+   (docker compose --profile server up). Both are reached as host.docker.internal from here.
+*/
+
+
+/* -----------------------------
+   STREAMS
+   ----------------------------- */
+
+/* A customer places an order (the event source). */
+@source(
+    type='http',
+    receiver.url="http://0.0.0.0:7071/orders",
+    @map(type='json')
+)
+define stream OrderStream(customer string, flowers string);
+
+/* Everything that happens in the DCR program. The status says what:
+     executed   an activity was executed, by an event from here or by a click in its UI
+     rejected   an event from here was not allowed. error says why
+     closed     a graph has left the program
+     started    the program has just started and runs no graphs
+   parent is the graph the graph hangs under ("SHOP MAIN" for an order), and data is what is
+   known about the case, as the text of a JSON object. */
+@source(
+    type='http',
+    receiver.url="http://0.0.0.0:7072/dcr",
+    @map(type='json', fail.on.missing.attribute='false')
+)
+define stream DcrStream(
+    process string,
+    key string,
+    graph_id string,
+    graph string,
+    activity string,
+    role string,
+    status string,
+    error string,
+    request_id string,
+    timestamp string,
+    parent string,
+    data string
+);
+
+/* To the DCR program. data is a dictionary sent as the text of a JSON object: a stream in
+   Siddhi has fixed attributes, and the DCR program reads it either way. */
+@sink(
+    type='http',
+    publisher.url='http://host.docker.internal:5020/events',
+    method='POST',
+    @map(type='json')
+)
+define stream ToDcr(process string, key string, activity string, message string, data string);
+
+/* What the shop should know about: written to Siddhi's log. */
+@sink(type='log', prefix='Flower shop')
+define stream ShopLog(message string);
+
+
+/* -----------------------------
+   SIDDHI -> DCR: an order
+   ----------------------------- */
+
+/* Every order goes to the shop with the key "main". The shop has to be open: open it first,
+   with {"process": "shop", "key": "main", "activity": "Open shop"} to the DCR program. If it is
+   not open, the DCR program rejects the order and tells Siddhi (see below). The order graph
+   the shop creates gets a copy of the data, so it knows who ordered what. */
+from OrderStream
+select "shop" as process,
+       "main" as key,
+       "Receive order" as activity,
+       str:concat(customer, " orders ", flowers, ".") as message,
+       map:toJSON(map:create("customer", customer, "flowers", flowers)) as data
+insert into ToDcr;
+
+
+/* -----------------------------
+   DCR -> SIDDHI: what happened
+   ----------------------------- */
+
+from DcrStream[process == "order" and activity == "Deliver" and status == "executed"]
+select str:concat(graph, " is delivered to ", json:getString(data, '$.customer'),
+                  ": ", json:getString(data, '$.flowers'), ".") as message
+insert into ShopLog;
+
+from DcrStream[status == "rejected"]
+select str:concat("The DCR program rejected '", activity, "' in ", process, " ", key, ": ", error) as message
+insert into ShopLog;

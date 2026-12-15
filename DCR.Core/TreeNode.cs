@@ -76,7 +76,7 @@
         {
             foreach (TreeNode child in children)
             {
-                if (child.graph.ruleEngine.HasOverdue()) return true;
+                if (child.graph.HasOverdue()) return true;
                 if (child.HasOverdueDescendant()) return true;
             }
             return false;

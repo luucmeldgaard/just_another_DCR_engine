@@ -1,0 +1,6 @@
+# Used automatically by Docker for the Dockerfile next to it.
+# Keeps local build output and editor state out of the image build.
+**/bin
+**/obj
+.vs
+.git

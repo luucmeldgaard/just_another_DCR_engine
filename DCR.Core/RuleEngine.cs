@@ -82,6 +82,11 @@ namespace DCR.Core
             {
                 foreach (Rule rule in outgoing)
                 {
+                    // A condition with a delay counts from the latest execution of its source.
+                    if (rule.Type == RuleType.CONDITION && rule.Duration is not null)
+                    {
+                        rule.Deadline = DateTime.Now + rule.Duration.Value;
+                    }
                     ExecuteEffect(rule);
                 }
             }
@@ -179,11 +184,7 @@ namespace DCR.Core
             if (!statuses.Included.Contains(rule.Source.Id)) return true;
             if (!statuses.Executed.Contains(rule.Source.Id)) return false;
 
-            if (rule.Duration is not null && rule.Deadline is null) 
-            {
-                rule.Deadline = DateTime.Now + rule.Duration.Value;
-            }
-
+            // The deadline is set when the source is executed (see Execute).
             TimeSpan? left = rule.TimeLeft();
             return left is null || left <= TimeSpan.Zero;
         }

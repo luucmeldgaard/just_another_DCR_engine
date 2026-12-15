@@ -8,14 +8,17 @@ namespace DCR.Core
     {
 
         private Statuses statuses { get; }
-        public readonly Dictionary<Guid, Activity> activities;
+        private readonly Dictionary<Guid, Activity> activities;
         private readonly HashSet<Rule> rules;
-        public RuleEngine ruleEngine;
+        private RuleEngine? _ruleEngine;
         public readonly string name;
         public Guid Id;
         public TreeNode node;
         public event Action<Activity>? ActivityExecuted;
-
+        private RuleEngine ruleEngine =>
+            _ruleEngine ?? throw new InvalidOperationException(
+                $"Graph '{name}' has not been started. Call Start() first."
+            );
 
         public DCR_Engine(string? name = null)
         {
@@ -41,15 +44,32 @@ namespace DCR.Core
 
         public void Start()
         {
+            if (IsStarted())
+            {
+                throw new InvalidOperationException("Graph has already been started. ");
+            }
+
             if (!CheckIntitalGraphCorrectness())
                 throw new InvalidOperationException("Graph is not correct");
 
-            this.ruleEngine = new RuleEngine(this.statuses, this.rules);
+            _ruleEngine = new RuleEngine(this.statuses, this.rules);
+        }
+
+        public bool IsStarted()
+        {
+            return _ruleEngine is not null;
         }
 
         public bool IsPending(Guid id) => statuses.Pending.Contains(id);
         public bool IsIncluded(Guid id) => statuses.Included.Contains(id);
         public bool IsExecuted(Guid id) => statuses.Executed.Contains(id);
+
+        public List<Activity> GetAllIncludedActivities()
+        {
+            return activities.Values
+                .Where(activity => IsIncluded(activity.Id))
+                .ToList();
+        }
 
         public List<Activity> GetPossibleActivities()
         {
@@ -59,7 +79,21 @@ namespace DCR.Core
                 .ToList();
         }
 
-        public List<Activity> GetTimeBlockedConditions()
+        public bool IsPossibleAction(Guid activityId)
+        {
+            return ruleEngine.IsPossibleAction(activityId);
+        }
+
+        public List<Activity> GetBlockedPendingActivities()
+        {
+            return this.activities.Values
+                    .Where(activity => IsPending(activity.Id)
+                                    && IsIncluded(activity.Id)
+                                    && !GetPossibleActivities().Contains(activity))
+                    .ToList();
+        }
+
+        public List<Activity> GetTimeBlockedConditionActivities()
         {
             return ruleEngine.GetTimeBlockedConditions();
         }
@@ -87,6 +121,14 @@ namespace DCR.Core
             return result;
         }
 
+        public DateTime? GetNextDeadline()
+        {
+            return rules
+                .Where(rule => rule.Deadline is not null && rule.Deadline > DateTime.Now)
+                .Select(rule => rule.Deadline)
+                .Min();
+        }
+
         /* A graph is in an accepting state if it has no pending activites, 
          * and its decendants are also in an accepting state. Furthermore, 
          * the graph nor its decendants may have an active violation. 
@@ -106,13 +148,15 @@ namespace DCR.Core
             return !pending && !childrenNotAccepting;
         }
 
+        public bool HasOverdue() => ruleEngine.HasOverdue();
+
         public bool HasViolations()
         {
             return ruleEngine.CheckForRuleViolations().Count > 0;
         }
 
         // Removes the deadline for the currently violated rules. 
-        public void ViolationOverride()
+        public void ViolationsOverride()
         {
             List<RuleViolation> ruleViolations = ruleEngine.CheckForRuleViolations();
             foreach (Rule rule in ruleViolations.Select(rv => rv.rule))
@@ -176,6 +220,11 @@ namespace DCR.Core
         // Add an activity to the graph
         public Activity AddActivity(string name, Func<DCR_Engine, Guid, ActivityResult> action, string? role=null, string? descripton = null, bool executed = false, bool included = true, bool pending = false)
         {
+            if (IsStarted())
+            {
+                throw new InvalidOperationException("Cannot modify a graph after Start().");
+            }
+
             Activity activity = new Activity(Guid.NewGuid(), name, role, descripton, action);
             activities[activity.Id] = activity;
             if (executed) statuses.Executed.Add(activity.Id);
@@ -188,6 +237,11 @@ namespace DCR.Core
         // Note: When assembiling a graph, it is easier to make all the activities first and only then include the rules. 
         public void AddRule(Activity source, Activity target, RuleType type, TimeSpan? duration = null)
         {
+            if (IsStarted())
+            {
+                throw new InvalidOperationException("Cannot modify a graph after Start().");
+            }
+
             rules.Add(new Rule(Guid.NewGuid(), source, target, type, duration));
         }
     }
